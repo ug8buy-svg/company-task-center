@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 
 const CATEGORIES = ['旅遊展', '寵物展']
-const COMPANIES  = ['上聯', '展昭', '威典', '生動', '其他']
+const COMPANIES  = ['上聯', '展昭', '威典', '生動', '展源', '其他']
 
 const inputStyle = {
   width: '100%', padding: '9px 12px', fontSize: 14,
