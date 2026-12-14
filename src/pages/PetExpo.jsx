@@ -49,7 +49,9 @@ function SaleForm({ record, products, stockRows, soldMap, onSaved, onCancel }) {
   const [discount, setDiscount] = useState('')
   const [noCommission, setNoCommission] = useState(false)
   const [note, setNote] = useState('')
-  const [saleDate, setSaleDate] = useState(todayStr())
+  // 記住這場展覽上一筆的日期（存在這台裝置），補登時不用每筆重選
+  const lastDateKey = `pet_last_sale_date_${record.id}`
+  const [saleDate, setSaleDate] = useState(() => localStorage.getItem(lastDateKey) || todayStr())
   const [ship, setShip] = useState(false)
   const [shipName, setShipName] = useState('')
   const [shipPhone, setShipPhone] = useState('')
@@ -132,6 +134,7 @@ function SaleForm({ record, products, stockRows, soldMap, onSaved, onCancel }) {
       setSaving(false)
       return
     }
+    localStorage.setItem(lastDateKey, sale.sale_date)
     onSaved({ ...sale, pet_expo_sale_items: itemData || [] })
   }
 
