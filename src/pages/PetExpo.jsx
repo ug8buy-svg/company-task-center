@@ -416,6 +416,10 @@ export function PetExpoCard({ record, expenses, photos, onSettle, onDelete, onEd
   allItems.filter(i => !i.is_card).forEach(i => { rank[i.name] = (rank[i.name] || 0) + i.qty })
   const top = Object.entries(rank).sort((a, b) => b[1] - a[1]).slice(0, 5)
 
+  // 銷售明細依日期排（早的在前），同一天依記帳先後，方便對帳
+  const sortedSales = [...sales].sort((a, b) =>
+    a.sale_date.localeCompare(b.sale_date) || a.created_at.localeCompare(b.created_at))
+
   const pendingShip = sales.filter(s => s.ship && !s.shipped)
   const doneShip = sales.filter(s => s.ship && s.shipped)
 
@@ -527,7 +531,7 @@ export function PetExpoCard({ record, expenses, photos, onSettle, onDelete, onEd
               <div onClick={() => setShowSales(v => !v)} style={{ ...sectionTitle, cursor: 'pointer' }}>
                 銷售明細（{sales.length} 筆）{showSales ? '▲' : '▼'}
               </div>
-              {showSales && sales.map(s => (
+              {showSales && sortedSales.map(s => (
                 <div key={s.id} style={{ ...row, alignItems: 'flex-start' }}>
                   <span style={{ color: 'var(--text-secondary)', width: 40, flexShrink: 0 }}>{fmtDate(s.sale_date)}</span>
                   <span style={{ flex: 1, color: 'var(--text-primary)' }}>
