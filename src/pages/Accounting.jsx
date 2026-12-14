@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import { PetExpoCard } from './PetExpo'
 
 const CATEGORIES = ['主持薪水', '工讀薪水', '住宿', '雜項']
 const MAX_PHOTOS = 3
@@ -281,6 +282,8 @@ function AccountingCard({ record, daily, expenses, photos, onSettle, onDelete, o
 function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initialExpenses, initialPhotos }) {
   const isEdit = !!initialRecord
   const today = new Date()
+  const [kind, setKind] = useState(initialRecord?.kind ?? 'travel')
+  const isPet = kind === 'pet'
 
   const [title, setTitle] = useState(initialRecord?.title ?? '')
   const [startDate, setStartDate] = useState(initialRecord?.start_date ?? '')
@@ -384,8 +387,8 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
           .select().single()
         if (recErr) throw recErr
 
-        // 逐天更新（各天已存在，只更新數量和日期）
-        const dailyResults = await Promise.all(
+        // 逐天更新（各天已存在，只更新數量和日期；寵物展沒有逐天張數）
+        const dailyResults = isPet ? [] : await Promise.all(
           days.map((d, i) =>
             supabase.from('accounting_daily')
               .update({
@@ -433,19 +436,23 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
         // ── 新增模式：INSERT ──
         const { data: rec, error: recErr } = await supabase
           .from('accounting_records')
-          .insert({ year, title: title.trim(), start_date: startDate, cash_left: cashLeftNum })
+          .insert({ year, title: title.trim(), start_date: startDate, cash_left: isPet ? 0 : cashLeftNum, kind })
           .select().single()
         if (recErr) throw recErr
 
-        const dailyRows = days.map((d, i) => ({
-          record_id: rec.id,
-          day_index: d.day_index,
-          date: d.date || addDays(startDate, i),
-          cash_count: parseInt(d.cash_count) || 0,
-          card_count: parseInt(d.card_count) || 0,
-        }))
-        const { data: dailyData, error: dailyErr } = await supabase.from('accounting_daily').insert(dailyRows).select()
-        if (dailyErr) throw dailyErr
+        let dailyData = []
+        if (!isPet) {
+          const dailyRows = days.map((d, i) => ({
+            record_id: rec.id,
+            day_index: d.day_index,
+            date: d.date || addDays(startDate, i),
+            cash_count: parseInt(d.cash_count) || 0,
+            card_count: parseInt(d.card_count) || 0,
+          }))
+          const { data, error: dailyErr } = await supabase.from('accounting_daily').insert(dailyRows).select()
+          if (dailyErr) throw dailyErr
+          dailyData = data
+        }
 
         const expRows = expenses
           .filter(e => parseInt(e.amount) > 0)
@@ -492,6 +499,19 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
         {isEdit ? '編輯帳務' : '新增帳務'}
       </div>
 
+      {/* 帳務類型 */}
+      {!isEdit && (
+        <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+          {[['travel', '旅展'], ['pet', '寵物展']].map(([k, label]) => (
+            <button key={k} type="button" onClick={() => setKind(k)} style={{
+              flex: 1, padding: '8px', fontSize: 14, fontWeight: 600, borderRadius: 8, cursor: 'pointer',
+              border: `1px solid ${kind === k ? 'var(--blue)' : 'var(--border)'}`,
+              background: kind === k ? 'var(--blue)' : 'var(--bg)', color: kind === k ? '#fff' : 'var(--text-secondary)',
+            }}>{label}</button>
+          ))}
+        </div>
+      )}
+
       {/* 基本資訊 */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 20 }}>
         <div>
@@ -500,7 +520,7 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
         </div>
         <div>
           <label style={lbl}>抬頭</label>
-          <input value={title} onChange={e => setTitle(e.target.value)} placeholder="例：世貿一館（上聯）" maxLength={100} style={inp}
+          <input value={title} onChange={e => setTitle(e.target.value)} placeholder={isPet ? '例：南港寵物展' : '例：世貿一館（上聯）'} maxLength={100} style={inp}
             onFocus={e => e.target.style.borderColor = 'var(--blue)'} onBlur={e => e.target.style.borderColor = 'var(--border)'} />
         </div>
         <div>
@@ -509,11 +529,11 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
             style={{ ...inp, WebkitAppearance: 'none', appearance: 'none', textAlign: 'left' }}
             onFocus={e => e.target.style.borderColor = 'var(--blue)'} onBlur={e => e.target.style.borderColor = 'var(--border)'} />
         </div>
-        <div>
+        {!isPet && <div>
           <label style={lbl}>現金餘額（老闆留下的現金）</label>
           <input type="number" value={cashLeft} onChange={e => setCashLeft(e.target.value)} placeholder="0" style={inp}
             onFocus={e => e.target.style.borderColor = 'var(--blue)'} onBlur={e => e.target.style.borderColor = 'var(--border)'} />
-        </div>
+        </div>}
         <div>
           <label style={lbl}>位置圖（選填，最多 {MAX_PHOTOS} 張）</label>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -542,8 +562,8 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
         </div>
       </div>
 
-      {/* 四天業績 */}
-      <div style={{ marginBottom: 20 }}>
+      {/* 四天業績（寵物展改在卡片裡逐筆記銷售） */}
+      {!isPet && <div style={{ marginBottom: 20 }}>
         <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 10 }}>四天業績</div>
         {days.map((d, i) => (
           <div key={i} style={{ display: 'grid', gridTemplateColumns: '64px 1fr 1fr', gap: 8, marginBottom: 8, alignItems: 'center' }}>
@@ -562,7 +582,7 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
               onFocus={e => e.target.style.borderColor = 'var(--blue)'} onBlur={e => e.target.style.borderColor = 'var(--border)'} />
           </div>
         ))}
-      </div>
+      </div>}
 
       {/* 支出明細 */}
       <div style={{ marginBottom: 20 }}>
@@ -599,7 +619,11 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
       </div>
 
       {/* 即時總覽 */}
-      <div style={{ background: 'var(--bg)', borderRadius: 10, padding: '12px 14px', marginBottom: 16 }}>
+      {isPet ? (
+        <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16 }}>
+          總支出 {fmtMoney(totalExp)}。儲存後在卡片裡點「＋ 記一筆銷售」記帳、點「商品與帶貨」設定庫存。
+        </div>
+      ) : <div style={{ background: 'var(--bg)', borderRadius: 10, padding: '12px 14px', marginBottom: 16 }}>
         <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8, letterSpacing: 0.5 }}>總覽</div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: 'var(--text-secondary)', marginBottom: 4 }}>
           <span>現金小計</span><span>{cashCount} 張</span>
@@ -619,7 +643,7 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
             {balance >= 0 ? `+${fmtMoney(balance)}` : `-${fmtMoney(balance)}`}
           </span>
         </div>
-      </div>
+      </div>}
 
       {/* 按鈕 */}
       <div style={{ display: 'flex', gap: 10 }}>
@@ -781,6 +805,16 @@ export default function Accounting() {
                           initialPhotos={photos.filter(p => p.record_id === record.id)}
                           onSave={handleEditSave}
                           onCancel={() => setEditingId(null)}
+                        />
+                      ) : record.kind === 'pet' ? (
+                        <PetExpoCard
+                          key={record.id}
+                          record={record}
+                          expenses={expenses.filter(e => e.record_id === record.id)}
+                          photos={photos.filter(p => p.record_id === record.id)}
+                          onSettle={handleSettle}
+                          onDelete={handleDelete}
+                          onEdit={() => setEditingId(record.id)}
                         />
                       ) : (
                         <AccountingCard
