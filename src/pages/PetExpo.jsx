@@ -170,7 +170,11 @@ function SaleForm({ record, products, stockRows, soldMap, onSaved, onCancel }) {
             }}>
               <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productLabel(p)}</div>
               <div style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-secondary)' }}>
-                {fmtMoney(unitPrice(p.price, p.takeaway_discount, p.vip_price, isMember, ship))}{left !== null ? `・剩 ${left}` : ''}
+                {fmtMoney(unitPrice(p.price, 0, p.vip_price, isMember, true))}
+                {!ship && p.takeaway_discount > 0 && (
+                  <span style={{ color: 'var(--green)' }}> 自取 {fmtMoney(unitPrice(p.price, p.takeaway_discount, p.vip_price, isMember, false))}</span>
+                )}
+                {left !== null ? `・剩 ${left}` : ''}
               </div>
             </button>
           )
@@ -190,7 +194,10 @@ function SaleForm({ record, products, stockRows, soldMap, onSaved, onCancel }) {
       {/* 已選 */}
       {lines.map(l => (
         <div key={l.key} style={row}>
-          <span style={{ flex: 1, color: 'var(--text-primary)' }}>{l.name}</span>
+          <span style={{ flex: 1, color: 'var(--text-primary)' }}>
+            {l.name}
+            {!ship && l.takeaway > 0 && <span style={{ fontSize: 12, color: 'var(--green)' }}>　自取 −{l.takeaway}</span>}
+          </span>
           <button type="button" onClick={() => changeQty(l.key, -1)} style={{ ...smallBtn, padding: '2px 9px' }}>−</button>
           <span style={{ width: 22, textAlign: 'center' }}>{l.qty}</span>
           <button type="button" onClick={() => changeQty(l.key, 1)} style={{ ...smallBtn, padding: '2px 9px' }}>＋</button>
