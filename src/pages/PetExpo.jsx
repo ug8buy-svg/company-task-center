@@ -21,9 +21,12 @@ function todayStr() {
   return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
 }
 
-// 會員價：有填 VIP 價就用，沒填就一般價 85 折（四捨五入，跟官網一致）
-function vipOf(p) {
-  return p.vip_price ?? Math.round(p.price * 0.85)
+// 單價規則：一般價 → 現場自己帶走（不寄送）先減「自取減」金額 → 會員再打 85 折（四捨五入）
+// 有另外填 VIP 價的商品，會員一律用該價格
+function unitPrice(price, takeaway, vipFixed, isMember, ship) {
+  const base = price - (ship ? 0 : (takeaway || 0))
+  if (!isMember) return base
+  return vipFixed ?? Math.round(base * 0.85)
 }
 
 function productLabel(p) {
@@ -63,7 +66,7 @@ function SaleForm({ record, products, stockRows, soldMap, onSaved, onCancel }) {
     setLines(prev => {
       const hit = prev.find(l => l.product_id === p.id)
       if (hit) return prev.map(l => l === hit ? { ...l, qty: l.qty + 1 } : l)
-      return [...prev, { key: Math.random(), product_id: p.id, name: productLabel(p), is_card: false, qty: 1, price: p.price, vip: vipOf(p) }]
+      return [...prev, { key: Math.random(), product_id: p.id, name: productLabel(p), is_card: false, qty: 1, price: p.price, takeaway: p.takeaway_discount || 0, vipFixed: p.vip_price }]
     })
   }
 
@@ -72,14 +75,14 @@ function SaleForm({ record, products, stockRows, soldMap, onSaved, onCancel }) {
     setLines(prev => {
       const hit = prev.find(l => l.is_card)
       if (hit) return prev.map(l => l === hit ? { ...l, qty: l.qty + 1 } : l)
-      return [...prev, { key: Math.random(), product_id: null, name: CARD_NAME, is_card: true, qty: 1, price: CARD_PRICE, vip: CARD_PRICE }]
+      return [...prev, { key: Math.random(), product_id: null, name: CARD_NAME, is_card: true, qty: 1, price: CARD_PRICE, takeaway: 0, vipFixed: CARD_PRICE }]
     })
   }
 
   function addOther() {
     const price = parseInt(otherPrice)
     if (!otherName.trim() || !(price > 0)) { alert('請填品項名稱和價格'); return }
-    setLines(prev => [...prev, { key: Math.random(), product_id: null, name: otherName.trim(), is_card: false, qty: 1, price, vip: price }])
+    setLines(prev => [...prev, { key: Math.random(), product_id: null, name: otherName.trim(), is_card: false, qty: 1, price, takeaway: 0, vipFixed: price }])
     setOtherName('')
     setOtherPrice('')
   }
@@ -88,7 +91,7 @@ function SaleForm({ record, products, stockRows, soldMap, onSaved, onCancel }) {
     setLines(prev => prev.map(l => l.key === key ? { ...l, qty: l.qty + delta } : l).filter(l => l.qty > 0))
   }
 
-  const unitOf = l => (isMember ? l.vip : l.price)
+  const unitOf = l => unitPrice(l.price, l.takeaway, l.vipFixed, isMember, ship)
   const sum = lines.reduce((s, l) => s + unitOf(l) * l.qty, 0)
   const discountNum = parseInt(discount) || 0
   const total = sum - discountNum
@@ -167,7 +170,7 @@ function SaleForm({ record, products, stockRows, soldMap, onSaved, onCancel }) {
             }}>
               <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{productLabel(p)}</div>
               <div style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-secondary)' }}>
-                {fmtMoney(isMember ? vipOf(p) : p.price)}{left !== null ? `・剩 ${left}` : ''}
+                {fmtMoney(unitPrice(p.price, p.takeaway_discount, p.vip_price, isMember, ship))}{left !== null ? `・剩 ${left}` : ''}
               </div>
             </button>
           )
@@ -235,6 +238,7 @@ function StockEditor({ record, products, stockRows, onSaved, onCancel }) {
       return {
         id: p.id, code: p.code ?? '', name: p.name, price: String(p.price),
         vip_price: p.vip_price != null ? String(p.vip_price) : '',
+        takeaway: p.takeaway_discount ? String(p.takeaway_discount) : '',
         qty: st ? String(st.carried_qty) : '', orig: p,
       }
     })
@@ -253,12 +257,14 @@ function StockEditor({ record, products, stockRows, onSaved, onCancel }) {
       // 已有商品：有改才更新
       const changed = rows.filter(r =>
         r.name.trim() && (r.code !== (r.orig.code ?? '') || r.name !== r.orig.name || parseInt(r.price) !== r.orig.price ||
+          (parseInt(r.takeaway) || 0) !== (r.orig.takeaway_discount || 0) ||
           (r.vip_price === '' ? null : parseInt(r.vip_price)) !== r.orig.vip_price)
       )
       for (const r of changed) {
         const { error } = await supabase.from('pet_products').update({
           code: r.code.trim() || null, name: r.name.trim(), price: parseInt(r.price) || 0,
           vip_price: r.vip_price === '' ? null : parseInt(r.vip_price),
+          takeaway_discount: parseInt(r.takeaway) || 0,
         }).eq('id', r.id)
         if (error) throw error
       }
@@ -270,6 +276,7 @@ function StockEditor({ record, products, stockRows, onSaved, onCancel }) {
         const { data, error } = await supabase.from('pet_products').insert(toCreate.map((r, i) => ({
           code: r.code.trim() || null, name: r.name.trim(), price: parseInt(r.price) || 0,
           vip_price: r.vip_price === '' ? null : parseInt(r.vip_price), sort_order: base + i,
+          takeaway_discount: parseInt(r.takeaway) || 0,
         }))).select()
         if (error) throw error
         created = toCreate.map((r, i) => ({ ...r, id: data[i].id }))
@@ -300,21 +307,22 @@ function StockEditor({ record, products, stockRows, onSaved, onCancel }) {
     setRows(prev => prev.filter(x => x.id !== r.id))
   }
 
-  const grid = { display: 'grid', gridTemplateColumns: '1fr 1.6fr 0.9fr 0.9fr 0.8fr 28px', gap: 4, alignItems: 'center', marginBottom: 6 }
+  const grid = { display: 'grid', gridTemplateColumns: '1fr 1.6fr 0.9fr 0.8fr 0.9fr 0.8fr 28px', gap: 4, alignItems: 'center', marginBottom: 6 }
   const cell = { ...inp, padding: '6px 6px', fontSize: 13 }
 
   return (
     <div className="slide-in-top" style={{ background: 'var(--bg)', border: '1px solid var(--blue)', borderRadius: 12, padding: 12, marginBottom: 12 }}>
       <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>商品與這場帶去的數量</div>
-      <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10 }}>會員價空白 = 一般價 85 折。帶去數量空白 = 這場沒帶。商品清單每場共用。</div>
+      <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10 }}>自取減 = 現場自己帶走（不寄送）每件減多少。會員價空白 = 自動 85 折。帶去數量空白 = 這場沒帶。商品清單每場共用。</div>
       <div style={{ ...grid, fontSize: 12, color: 'var(--text-secondary)' }}>
-        <span>編號</span><span>品名</span><span>一般價</span><span>會員價</span><span>帶去</span><span />
+        <span>編號</span><span>品名</span><span>一般價</span><span>自取減</span><span>會員價</span><span>帶去</span><span />
       </div>
       {rows.map(r => (
         <div key={r.id} style={grid}>
           <input value={r.code} onChange={e => upd(setRows, r.id, 'code', e.target.value)} style={cell} />
           <input value={r.name} onChange={e => upd(setRows, r.id, 'name', e.target.value)} style={cell} />
           <input type="number" value={r.price} onChange={e => upd(setRows, r.id, 'price', e.target.value)} style={cell} />
+          <input type="number" value={r.takeaway} onChange={e => upd(setRows, r.id, 'takeaway', e.target.value)} placeholder="0" style={cell} />
           <input type="number" value={r.vip_price} onChange={e => upd(setRows, r.id, 'vip_price', e.target.value)} placeholder={String(Math.round((parseInt(r.price) || 0) * 0.85))} style={cell} />
           <input type="number" value={r.qty} onChange={e => upd(setRows, r.id, 'qty', e.target.value)} style={cell} />
           <button type="button" onClick={() => deactivate(r)} title="停用" style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 14 }}>🗑️</button>
@@ -324,13 +332,14 @@ function StockEditor({ record, products, stockRows, onSaved, onCancel }) {
         <div key={r.key} style={grid}>
           <input value={r.code} onChange={e => upd(setNewRows, r.key, 'code', e.target.value)} placeholder="HMPM07" style={cell} />
           <input value={r.name} onChange={e => upd(setNewRows, r.key, 'name', e.target.value)} placeholder="品名" style={cell} />
-          <input type="number" value={r.price} onChange={e => upd(setNewRows, r.key, 'price', e.target.value)} placeholder="799" style={cell} />
+          <input type="number" value={r.price} onChange={e => upd(setNewRows, r.key, 'price', e.target.value)} placeholder="1299" style={cell} />
+          <input type="number" value={r.takeaway} onChange={e => upd(setNewRows, r.key, 'takeaway', e.target.value)} placeholder="0" style={cell} />
           <input type="number" value={r.vip_price} onChange={e => upd(setNewRows, r.key, 'vip_price', e.target.value)} placeholder={r.price ? String(Math.round(parseInt(r.price) * 0.85)) : ''} style={cell} />
           <input type="number" value={r.qty} onChange={e => upd(setNewRows, r.key, 'qty', e.target.value)} style={cell} />
           <button type="button" onClick={() => setNewRows(prev => prev.filter(x => x.key !== r.key))} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 14 }}>✕</button>
         </div>
       ))}
-      <button type="button" onClick={() => setNewRows(prev => [...prev, { key: Math.random(), code: '', name: '', price: '', vip_price: '', qty: '' }])}
+      <button type="button" onClick={() => setNewRows(prev => [...prev, { key: Math.random(), code: '', name: '', price: '', takeaway: '', vip_price: '', qty: '' }])}
         style={{ background: 'none', border: '1px dashed var(--border)', borderRadius: 8, padding: '8px', fontSize: 13, color: 'var(--text-secondary)', cursor: 'pointer', width: '100%', margin: '4px 0 12px' }}>
         ＋ 新增商品
       </button>

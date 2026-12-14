@@ -66,3 +66,6 @@ create policy allow_all on pet_products for all using (true) with check (true);
 create policy allow_all on pet_expo_stock for all using (true) with check (true);
 create policy allow_all on pet_expo_sales for all using (true) with check (true);
 create policy allow_all on pet_expo_sale_items for all using (true) with check (true);
+
+-- 現場自己帶走（不寄送）時每件減多少（例：跳台 100）。2026-12-14 追加。
+alter table pet_products add column if not exists takeaway_discount integer not null default 0;
