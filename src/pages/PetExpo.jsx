@@ -388,7 +388,8 @@ export function PetExpoCard({ record, expenses, photos, onSettle, onDelete, onEd
   const noCommAmt = revenue - commissionBase
   const commission = Math.round(commissionBase * COMMISSION_RATE)
   const totalExp = expenses.reduce((s, e) => s + (e.amount || 0), 0)
-  const balance = revenue - commission - totalExp
+  const cashLeft = record.cash_left || 0
+  const balance = cashLeft + revenue - commission - totalExp
   const settled = record.is_settled
 
   // 每日業績
@@ -596,13 +597,20 @@ export function PetExpoCard({ record, expenses, photos, onSettle, onDelete, onEd
           {/* 結算 */}
           <div style={{ background: 'var(--bg)', borderRadius: 10, padding: '12px 14px' }}>
             <div style={sectionTitle}>結算</div>
-            {line('營業額', fmtMoney(revenue))}
+            {line('現金餘額（老闆留下的現金）', fmtMoney(cashLeft))}
+            {line('營業額', `+${fmtMoney(revenue)}`)}
             {line(`業務抽成 15%${noCommAmt > 0 ? `（不含無抽成 ${fmtMoney(noCommAmt)}）` : ''}`, `−${fmtMoney(commission)}`)}
             {line('支出', `−${fmtMoney(totalExp)}`)}
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, fontWeight: 700, margin: '6px 0 12px' }}>
               <span style={{ color: 'var(--text-primary)' }}>應交回公司</span>
               <span style={{ color: balance >= 0 ? 'var(--green)' : 'var(--orange)' }}>{balance >= 0 ? '' : '−'}{fmtMoney(balance)}</span>
             </div>
+            {!settled && balance < 0 && (
+              <div style={{
+                background: 'rgba(234,88,12,0.10)', border: '1px solid var(--orange)', borderRadius: 8, padding: '10px',
+                marginBottom: 10, textAlign: 'center', fontSize: 15, fontWeight: 700, color: 'var(--orange)',
+              }}>劉姐需匯款 {fmtMoney(balance)}</div>
+            )}
             {settled ? (
               <div style={{ textAlign: 'center', color: 'var(--green)', fontWeight: 600, fontSize: 14, padding: '4px 0' }}>
                 ✓ 已結清

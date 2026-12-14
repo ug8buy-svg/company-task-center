@@ -436,7 +436,7 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
         // ── 新增模式：INSERT ──
         const { data: rec, error: recErr } = await supabase
           .from('accounting_records')
-          .insert({ year, title: title.trim(), start_date: startDate, cash_left: isPet ? 0 : cashLeftNum, kind })
+          .insert({ year, title: title.trim(), start_date: startDate, cash_left: cashLeftNum, kind })
           .select().single()
         if (recErr) throw recErr
 
@@ -529,11 +529,11 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
             style={{ ...inp, WebkitAppearance: 'none', appearance: 'none', textAlign: 'left' }}
             onFocus={e => e.target.style.borderColor = 'var(--blue)'} onBlur={e => e.target.style.borderColor = 'var(--border)'} />
         </div>
-        {!isPet && <div>
+        <div>
           <label style={lbl}>現金餘額（老闆留下的現金）</label>
           <input type="number" value={cashLeft} onChange={e => setCashLeft(e.target.value)} placeholder="0" style={inp}
             onFocus={e => e.target.style.borderColor = 'var(--blue)'} onBlur={e => e.target.style.borderColor = 'var(--border)'} />
-        </div>}
+        </div>
         <div>
           <label style={lbl}>位置圖（選填，最多 {MAX_PHOTOS} 張）</label>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
