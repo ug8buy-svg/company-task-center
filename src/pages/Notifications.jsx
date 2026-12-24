@@ -23,14 +23,6 @@ function sortExhibitions(list) {
   return [...upcoming, ...past]
 }
 
-function formatDateRange(ex) {
-  const start = ex.event_date
-  const end   = ex.end_date || ex.event_date
-  const days  = Math.round((new Date(end) - new Date(start)) / 86400000) + 1
-  if (start === end) return `${start.replace(/-/g, '/')}（共1天）`
-  return `${start.replace(/-/g, '/')} ～ ${end.replace(/-/g, '/')}（共${days}天）`
-}
-
 function fmtShort(dateStr) {
   if (!dateStr) return ''
   const [, m, d] = dateStr.split('-')
@@ -57,115 +49,96 @@ function detectCollisions(exhibitions) {
   return pairs
 }
 
-function groupCollisions(pairs) {
-  const groups = {}
-  pairs.forEach(pair => {
-    const catA = pair.a.category || '旅遊展'
-    const catB = pair.b.category || '旅遊展'
-    const key  = catA === catB ? catA : [catA, catB].sort().join('＋')
-    if (!groups[key]) groups[key] = []
-    groups[key].push(pair)
-  })
-  return groups
-}
+// ── 依公司分組的類型卡片（統計方塊＋公司清單） ──
+function CategoryCompanySection({ category, year, exList, collidedIds, onDelete }) {
+  const [openSet, setOpenSet] = useState(new Set())
+  const today = new Date().toISOString().slice(0, 10)
 
-// ── 展覽卡片 ──
-function ExhibitionCard({ ex, onDelete }) {
-  return (
-    <div style={{
-      background: 'var(--bg)', border: '1px solid var(--border)',
-      borderRadius: 12, padding: '12px 14px', marginBottom: 8,
-      display: 'flex', alignItems: 'flex-start', gap: 12,
-    }}>
-      <div style={{ flex: 1 }}>
-        <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 4 }}>
-          {ex.name}
-        </div>
-        <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-          {formatDateRange(ex)}
-        </div>
-      </div>
-      <button
-        onClick={() => onDelete(ex)}
-        style={{ background: 'none', border: 'none', fontSize: 18, color: 'var(--text-secondary)', cursor: 'pointer', padding: '2px 4px', flexShrink: 0, lineHeight: 1 }}
-      >🗑️</button>
-    </div>
-  )
-}
-
-// ── 年份區塊 ──
-function YearSection({ year, exList, isNewest, onDelete }) {
-  const [open, setOpen] = useState(isNewest)
-  return (
-    <div>
-      <button
-        onClick={() => setOpen(v => !v)}
-        style={{
-          width: '100%', background: 'none', border: 'none',
-          padding: '8px 4px', cursor: 'pointer',
-          display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left',
-        }}
-      >
-        <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{open ? '▾' : '▸'}</span>
-        <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-secondary)' }}>
-          {year}年（{exList.length}場）
-        </span>
-      </button>
-      {open && (
-        <div style={{ paddingLeft: 4 }}>
-          {exList.map(ex => <ExhibitionCard key={ex.id} ex={ex} onDelete={onDelete} />)}
-        </div>
-      )}
-    </div>
-  )
-}
-
-// ── 類型區塊 ──
-function CategorySection({ category, exList, onDelete }) {
-  const [open, setOpen] = useState(true)
-  const yearMap = {}
+  const byCompany = {}
   exList.forEach(ex => {
-    const yr = ex.event_date.slice(0, 4)
-    if (!yearMap[yr]) yearMap[yr] = []
-    yearMap[yr].push(ex)
+    const co = ex.company || '未填公司'
+    if (!byCompany[co]) byCompany[co] = []
+    byCompany[co].push(ex)
   })
-  const years = Object.keys(yearMap).sort((a, b) => b - a)
-  const newestYear = years[0]
+  const companies = Object.keys(byCompany).sort((a, b) =>
+    byCompany[b].length - byCompany[a].length || a.localeCompare(b, 'zh-Hant'))
+  companies.forEach(co => byCompany[co].sort((a, b) => a.event_date.localeCompare(b.event_date)))
+
+  function toggle(co, forceOpen) {
+    setOpenSet(prev => {
+      const next = new Set(prev)
+      if (forceOpen || !next.has(co)) next.add(co); else next.delete(co)
+      return next
+    })
+  }
 
   return (
-    <div style={{
-      background: 'var(--card)', border: '1px solid var(--border)',
-      borderRadius: 14, marginBottom: 12, overflow: 'hidden',
-    }}>
-      <button
-        onClick={() => setOpen(v => !v)}
-        style={{
-          width: '100%', background: 'none', border: 'none',
-          padding: '14px 16px', cursor: 'pointer',
-          display: 'flex', alignItems: 'center', gap: 10, textAlign: 'left',
-        }}
-      >
-        <span style={{ fontSize: 15, color: 'var(--text-secondary)' }}>{open ? '▾' : '▸'}</span>
-        <span style={{ flex: 1, fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>
-          {category}
-        </span>
-        <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
-          {exList.length}場
-        </span>
-      </button>
-      {open && (
-        <div style={{ padding: '0 16px 14px' }}>
-          {years.map(yr => (
-            <YearSection
-              key={yr}
-              year={yr}
-              exList={yearMap[yr]}
-              isNewest={yr === newestYear}
-              onDelete={onDelete}
-            />
-          ))}
-        </div>
-      )}
+    <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 14, padding: 16, marginBottom: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 12 }}>
+        <span style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>{category}</span>
+        <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{year} 年共 {exList.length} 場</span>
+      </div>
+
+      {/* 各公司場數 */}
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(companies.length, 4)}, minmax(0, 1fr))`, gap: 8, marginBottom: 14 }}>
+        {companies.map(co => {
+          const on = openSet.has(co)
+          return (
+            <button key={co} onClick={() => toggle(co)} style={{
+              border: on ? '1.5px solid var(--blue)' : '1px solid var(--border)',
+              background: on ? 'rgba(37,99,235,0.08)' : 'var(--bg)',
+              borderRadius: 10, padding: '10px 4px', textAlign: 'center', cursor: 'pointer', fontFamily: 'inherit',
+            }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: on ? 'var(--blue)' : 'var(--text-secondary)' }}>{co}</div>
+              <div style={{ fontSize: 22, fontWeight: 700, color: on ? 'var(--blue)' : 'var(--text-primary)' }}>
+                {byCompany[co].length}<span style={{ fontSize: 12, fontWeight: 500 }}> 場</span>
+              </div>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* 公司清單 */}
+      {companies.map(co => {
+        const open = openSet.has(co)
+        return (
+          <div key={co} style={{ borderTop: '1px solid var(--border)' }}>
+            <button onClick={() => toggle(co)} style={{
+              width: '100%', minHeight: 44, background: 'none', border: 'none', cursor: 'pointer',
+              display: 'flex', alignItems: 'center', textAlign: 'left', padding: 0, fontFamily: 'inherit',
+            }}>
+              <span style={{ width: 20, fontSize: 13, color: 'var(--text-secondary)' }}>{open ? '▾' : '▸'}</span>
+              <span style={{ flex: 1, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>{co}</span>
+              <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{byCompany[co].length} 場</span>
+            </button>
+            {open && (
+              <div style={{ padding: '0 0 8px 20px' }}>
+                {byCompany[co].map(ex => {
+                  const past = (ex.end_date || ex.event_date) < today
+                  return (
+                    <div key={ex.id} style={{
+                      display: 'flex', alignItems: 'center', gap: 10, padding: '7px 0',
+                      borderBottom: '1px solid var(--border)', fontSize: 14, opacity: past ? 0.5 : 1,
+                    }}>
+                      <span style={{ width: 92, flexShrink: 0, color: 'var(--text-secondary)' }}>
+                        {fmtShort(ex.event_date)}{ex.end_date && ex.end_date !== ex.event_date ? `–${fmtShort(ex.end_date)}` : ''}
+                      </span>
+                      <span style={{ flex: 1, color: 'var(--text-primary)' }}>{ex.location || ex.name}</span>
+                      {collidedIds.has(ex.id) && (
+                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--red)', flexShrink: 0 }}>撞期</span>
+                      )}
+                      <button onClick={() => onDelete(ex)} aria-label={`刪除 ${ex.name}`} style={{
+                        background: 'none', border: 'none', fontSize: 15, color: 'var(--text-secondary)',
+                        cursor: 'pointer', padding: '2px 4px', flexShrink: 0, lineHeight: 1,
+                      }}>🗑️</button>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }
@@ -181,6 +154,8 @@ export default function Notifications() {
     event_date: '', end_date: '', category: '旅遊展',
   })
   const [formError, setFormError] = useState('')
+  const [year, setYear] = useState(String(new Date().getFullYear()))
+  const [showCollisions, setShowCollisions] = useState(false)
 
   useEffect(() => { fetchAll() }, [])
 
@@ -227,12 +202,18 @@ export default function Notifications() {
     setExhibitions(prev => prev.filter(e => e.id !== ex.id))
   }
 
-  const collisions      = detectCollisions(exhibitions)
-  const collisionGroups = groupCollisions(collisions)
+  // 年份：有資料的年份都可切換，預設今年（今年沒資料就用最近的一年）
+  const years = [...new Set(exhibitions.map(ex => ex.event_date.slice(0, 4)))].sort()
+  const activeYear = years.includes(year) ? year : (years[years.length - 1] || year)
+  const yearEx = exhibitions.filter(ex => ex.event_date.slice(0, 4) === activeYear)
+
+  const collisions = detectCollisions(exhibitions).filter(({ a, b }) =>
+    a.event_date.slice(0, 4) === activeYear || b.event_date.slice(0, 4) === activeYear)
+  const collidedIds = new Set(collisions.flatMap(({ a, b }) => [a.id, b.id]))
 
   const byCategory = {}
   CATEGORIES.forEach(cat => { byCategory[cat] = [] })
-  exhibitions.forEach(ex => {
+  yearEx.forEach(ex => {
     const cat = ex.category || '旅遊展'
     if (!byCategory[cat]) byCategory[cat] = []
     byCategory[cat].push(ex)
@@ -266,16 +247,36 @@ export default function Notifications() {
 
         {!loading && (
           <>
+            {/* 年份切換 */}
+            {years.length > 0 && (
+              <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+                {years.map(y => (
+                  <button key={y} onClick={() => setYear(y)} style={{
+                    flex: 1, minWidth: 80, height: 44, borderRadius: 10, cursor: 'pointer', fontFamily: 'inherit',
+                    fontSize: 15, fontWeight: y === activeYear ? 700 : 600,
+                    border: y === activeYear ? '1px solid var(--text-primary)' : '1px solid var(--border)',
+                    background: y === activeYear ? 'var(--text-primary)' : 'var(--card)',
+                    color: y === activeYear ? 'var(--card)' : 'var(--text-secondary)',
+                  }}>{y}</button>
+                ))}
+              </div>
+            )}
+
             {/* 撞期警示 */}
             {collisions.length > 0 && (
               <div style={{
                 background: 'rgba(220,38,38,0.08)', border: '1px solid rgba(220,38,38,0.4)',
                 borderRadius: 12, padding: '12px 14px', marginBottom: 16,
               }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--red)', marginBottom: 8 }}>
-                  ⚠️ 撞期警示
-                </div>
-                {collisions.map(({ a, b, overlapStart, overlapEnd }, idx) => {
+                <button onClick={() => setShowCollisions(v => !v)} style={{
+                  width: '100%', minHeight: 28, background: 'none', border: 'none', padding: 0, cursor: 'pointer',
+                  display: 'flex', alignItems: 'center', textAlign: 'left', fontFamily: 'inherit',
+                  fontSize: 14, fontWeight: 700, color: 'var(--red)', marginBottom: showCollisions ? 8 : 0,
+                }}>
+                  <span style={{ flex: 1 }}>⚠️ 撞期 {collisions.length} 組</span>
+                  <span style={{ fontSize: 13, fontWeight: 500 }}>{showCollisions ? '收起 ▴' : '點開看 ▸'}</span>
+                </button>
+                {showCollisions && collisions.map(({ a, b, overlapStart, overlapEnd }, idx) => {
                   const catA = a.category || '旅遊展'
                   const catB = b.category || '旅遊展'
                   const tagA = catA === '寵物展' ? '寵' : '旅'
@@ -402,10 +403,12 @@ export default function Notifications() {
             {/* 展覽清單 */}
             {exhibitions.length > 0 && CATEGORIES.map(cat =>
               byCategory[cat].length > 0 ? (
-                <CategorySection
-                  key={cat}
+                <CategoryCompanySection
+                  key={`${cat}-${activeYear}`}
                   category={cat}
+                  year={activeYear}
                   exList={byCategory[cat]}
+                  collidedIds={collidedIds}
                   onDelete={handleDelete}
                 />
               ) : null
