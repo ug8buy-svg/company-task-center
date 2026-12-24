@@ -671,6 +671,11 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
   )
 }
 
+// 帳務明細分組用：旅展/寵物展 + 展覽公司
+function groupKey(r) {
+  return `${r.kind === 'pet' ? 'pet' : 'travel'}-${r.company || '未填公司'}`
+}
+
 // ── 主頁面 ──
 export default function Accounting() {
   const navigate = useNavigate()
@@ -681,7 +686,8 @@ export default function Accounting() {
   const [loading, setLoading] = useState(true)
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
-  const [expandedYears, setExpandedYears] = useState(new Set())
+  const [listYear, setListYear] = useState(null)
+  const [openGroups, setOpenGroups] = useState(new Set())
   const [view, setView] = useState('list')
 
   useEffect(() => { init() }, [])
@@ -700,24 +706,28 @@ export default function Accounting() {
     setExpenses(eData ?? [])
     setPhotos(pData ?? [])
     const currentYear = new Date().getFullYear()
-    const years = [...new Set(recs.map(r => r.year))]
-    setExpandedYears(new Set(years.includes(currentYear) ? [currentYear] : years.slice(0, 1)))
+    const years = [...new Set(recs.map(r => r.year))].sort((a, b) => b - a)
+    const yr = years.includes(currentYear) ? currentYear : years[0]
+    setListYear(yr ?? null)
+    // 有未結清帳務的公司預設展開
+    setOpenGroups(new Set(recs.filter(r => r.year === yr && !r.is_settled).map(groupKey)))
     setLoading(false)
   }
 
-  const groupedByYear = records.reduce((acc, r) => {
-    if (!acc[r.year]) acc[r.year] = []
-    acc[r.year].push(r)
-    return acc
-  }, {})
-  const years = Object.keys(groupedByYear).map(Number).sort((a, b) => b - a)
+  const years = [...new Set(records.map(r => r.year))].sort((a, b) => a - b)
+  const activeYear = years.includes(listYear) ? listYear : years[years.length - 1]
 
-  function toggleYear(yr) {
-    setExpandedYears(prev => {
+  function toggleGroup(key) {
+    setOpenGroups(prev => {
       const next = new Set(prev)
-      if (next.has(yr)) next.delete(yr); else next.add(yr)
+      if (next.has(key)) next.delete(key); else next.add(key)
       return next
     })
+  }
+
+  function changeYear(yr) {
+    setListYear(yr)
+    setOpenGroups(new Set(records.filter(r => r.year === yr && !r.is_settled).map(groupKey)))
   }
 
   async function handleSettle(recordId) {
@@ -745,7 +755,8 @@ export default function Accounting() {
     setDaily(prev => [...prev, ...newDaily])
     setExpenses(prev => [...prev, ...newExpenses])
     setPhotos(prev => [...prev, ...(newPhotos || [])])
-    setExpandedYears(prev => new Set([...prev, rec.year]))
+    setListYear(rec.year)
+    setOpenGroups(prev => new Set([...prev, groupKey(rec)]))
     setShowForm(false)
   }
 
@@ -757,7 +768,44 @@ export default function Accounting() {
     setDaily(prev => [...prev.filter(d => d.record_id !== rec.id), ...newDaily])
     setExpenses(prev => [...prev.filter(e => e.record_id !== rec.id), ...newExpenses])
     setPhotos(prev => [...prev.filter(p => p.record_id !== rec.id), ...(newPhotos || [])])
+    setListYear(rec.year)
+    setOpenGroups(prev => new Set([...prev, groupKey(rec)]))
     setEditingId(null)
+  }
+
+  function renderRecord(record) {
+    return editingId === record.id ? (
+      <AccountingForm
+        key={record.id}
+        initialRecord={record}
+        initialDaily={daily.filter(d => d.record_id === record.id)}
+        initialExpenses={expenses.filter(e => e.record_id === record.id)}
+        initialPhotos={photos.filter(p => p.record_id === record.id)}
+        onSave={handleEditSave}
+        onCancel={() => setEditingId(null)}
+      />
+    ) : record.kind === 'pet' ? (
+      <PetExpoCard
+        key={record.id}
+        record={record}
+        expenses={expenses.filter(e => e.record_id === record.id)}
+        photos={photos.filter(p => p.record_id === record.id)}
+        onSettle={handleSettle}
+        onDelete={handleDelete}
+        onEdit={() => setEditingId(record.id)}
+      />
+    ) : (
+      <AccountingCard
+        key={record.id}
+        record={record}
+        daily={daily.filter(d => d.record_id === record.id)}
+        expenses={expenses.filter(e => e.record_id === record.id)}
+        photos={photos.filter(p => p.record_id === record.id)}
+        onSettle={handleSettle}
+        onDelete={handleDelete}
+        onEdit={() => setEditingId(record.id)}
+      />
+    )
   }
 
   return (
@@ -808,57 +856,58 @@ export default function Accounting() {
           <p style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: 48 }}>尚未有帳務記錄</p>
         )}
 
-        {!loading && view === 'list' && years.map(yr => {
-          const yearRecords = groupedByYear[yr]
-          const isExpanded = expandedYears.has(yr)
+        {!loading && view === 'list' && years.length > 0 && (
+          <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+            {years.map(y => (
+              <button key={y} onClick={() => changeYear(y)} style={{
+                flex: 1, height: 44, borderRadius: 10, fontSize: 15, fontWeight: 700, cursor: 'pointer',
+                border: `1px solid ${y === activeYear ? 'var(--text-primary)' : 'var(--border)'}`,
+                background: y === activeYear ? 'var(--text-primary)' : 'var(--card)',
+                color: y === activeYear ? 'var(--card)' : 'var(--text-secondary)',
+              }}>{y}</button>
+            ))}
+          </div>
+        )}
+
+        {!loading && view === 'list' && [['travel', '旅遊展'], ['pet', '寵物展']].map(([kind, kindLabel]) => {
+          const kindRecords = records.filter(r => r.year === activeYear && (kind === 'pet' ? r.kind === 'pet' : r.kind !== 'pet'))
+          if (!kindRecords.length) return null
+          const companies = {}
+          kindRecords.forEach(r => {
+            const c = r.company || '未填公司'
+            if (!companies[c]) companies[c] = []
+            companies[c].push(r)
+          })
+          const companyList = Object.entries(companies).sort((a, b) => b[1].length - a[1].length)
           return (
-            <div key={yr} style={{ marginBottom: 24 }}>
-              <div onClick={() => toggleYear(yr)}
-                style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 4px', cursor: 'pointer', userSelect: 'none', marginBottom: 10 }}>
-                <span style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)', flex: 1 }}>{yr} 年</span>
-                <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{yearRecords.length} 筆</span>
-                <span style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'inline-block', transition: 'transform 0.2s', transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}>▼</span>
+            <div key={kind} style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 14, padding: '14px 14px 6px', marginBottom: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4 }}>
+                <span style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>{kindLabel}</span>
+                <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{kindRecords.length} 場</span>
               </div>
-              <div style={{ display: 'grid', gridTemplateRows: isExpanded ? '1fr' : '0fr', transition: 'grid-template-rows 0.2s ease' }}>
-                <div style={{ overflow: 'hidden' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    {yearRecords.map(record =>
-                      editingId === record.id ? (
-                        <AccountingForm
-                          key={record.id}
-                          initialRecord={record}
-                          initialDaily={daily.filter(d => d.record_id === record.id)}
-                          initialExpenses={expenses.filter(e => e.record_id === record.id)}
-                          initialPhotos={photos.filter(p => p.record_id === record.id)}
-                          onSave={handleEditSave}
-                          onCancel={() => setEditingId(null)}
-                        />
-                      ) : record.kind === 'pet' ? (
-                        <PetExpoCard
-                          key={record.id}
-                          record={record}
-                          expenses={expenses.filter(e => e.record_id === record.id)}
-                          photos={photos.filter(p => p.record_id === record.id)}
-                          onSettle={handleSettle}
-                          onDelete={handleDelete}
-                          onEdit={() => setEditingId(record.id)}
-                        />
-                      ) : (
-                        <AccountingCard
-                          key={record.id}
-                          record={record}
-                          daily={daily.filter(d => d.record_id === record.id)}
-                          expenses={expenses.filter(e => e.record_id === record.id)}
-                          photos={photos.filter(p => p.record_id === record.id)}
-                          onSettle={handleSettle}
-                          onDelete={handleDelete}
-                          onEdit={() => setEditingId(record.id)}
-                        />
-                      )
+              {companyList.map(([company, list], ci) => {
+                const key = `${kind}-${company}`
+                const isOpen = openGroups.has(key)
+                const unsettled = list.filter(r => !r.is_settled).length
+                return (
+                  <div key={key} style={{ borderTop: ci === 0 ? 'none' : '1px solid var(--border)' }}>
+                    <div onClick={() => toggleGroup(key)}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer', userSelect: 'none' }}>
+                      <span style={{ width: 14, fontSize: 12, color: 'var(--text-secondary)' }}>{isOpen ? '▾' : '▸'}</span>
+                      <span style={{ flex: 1, fontSize: 15, fontWeight: 700, color: 'var(--text-primary)' }}>{company}</span>
+                      {unsettled > 0 && (
+                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--orange)', border: '1px solid var(--orange)', borderRadius: 20, padding: '1px 8px', whiteSpace: 'nowrap' }}>{unsettled} 筆未結清</span>
+                      )}
+                      <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{list.length} 場</span>
+                    </div>
+                    {isOpen && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingBottom: 12 }}>
+                        {list.map(renderRecord)}
+                      </div>
                     )}
                   </div>
-                </div>
-              </div>
+                )
+              })}
             </div>
           )
         })}
