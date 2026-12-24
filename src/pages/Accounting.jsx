@@ -2,8 +2,10 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { PetExpoCard } from './PetExpo'
+import AccountingStats from './AccountingStats'
 
 const CATEGORIES = ['主持薪水', '工讀薪水', '住宿', '雜項']
+const COMPANIES = ['上聯', '展昭', '威典', '生動', '展源', '揆眾', '其他']
 const MAX_PHOTOS = 3
 
 function fmtMoney(n) {
@@ -286,6 +288,7 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
   const isPet = kind === 'pet'
 
   const [title, setTitle] = useState(initialRecord?.title ?? '')
+  const [company, setCompany] = useState(initialRecord?.company ?? '')
   const [startDate, setStartDate] = useState(initialRecord?.start_date ?? '')
   const [cashLeft, setCashLeft] = useState(
     initialRecord?.cash_left != null ? String(initialRecord.cash_left) : ''
@@ -368,6 +371,7 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
   async function handleSave() {
     if (!title.trim()) { alert('請填入抬頭'); return }
     if (!startDate) { alert('請選擇開始日期'); return }
+    if (!company) { alert('請選擇展覽公司'); return }
     setSaving(true)
     try {
       // 上傳所有新選的位置圖（已存在的沿用原本網址，不重複上傳）
@@ -382,7 +386,7 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
         // ── 編輯模式：UPDATE ──
         const { data: rec, error: recErr } = await supabase
           .from('accounting_records')
-          .update({ year, title: title.trim(), start_date: startDate, cash_left: cashLeftNum })
+          .update({ year, title: title.trim(), company, start_date: startDate, cash_left: cashLeftNum })
           .eq('id', initialRecord.id)
           .select().single()
         if (recErr) throw recErr
@@ -436,7 +440,7 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
         // ── 新增模式：INSERT ──
         const { data: rec, error: recErr } = await supabase
           .from('accounting_records')
-          .insert({ year, title: title.trim(), start_date: startDate, cash_left: cashLeftNum, kind })
+          .insert({ year, title: title.trim(), company, start_date: startDate, cash_left: cashLeftNum, kind })
           .select().single()
         if (recErr) throw recErr
 
@@ -522,6 +526,13 @@ function AccountingForm({ onSave, onCancel, initialRecord, initialDaily, initial
           <label style={lbl}>抬頭</label>
           <input value={title} onChange={e => setTitle(e.target.value)} placeholder={isPet ? '例：南港寵物展' : '例：世貿一館（上聯）'} maxLength={100} style={inp}
             onFocus={e => e.target.style.borderColor = 'var(--blue)'} onBlur={e => e.target.style.borderColor = 'var(--border)'} />
+        </div>
+        <div>
+          <label style={lbl}>展覽公司</label>
+          <select value={company} onChange={e => setCompany(e.target.value)} style={inp}>
+            <option value="">請選擇</option>
+            {COMPANIES.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
         </div>
         <div>
           <label style={lbl}>展覽開始日期</label>
@@ -671,6 +682,7 @@ export default function Accounting() {
   const [showForm, setShowForm] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [expandedYears, setExpandedYears] = useState(new Set())
+  const [view, setView] = useState('list')
 
   useEffect(() => { init() }, [])
 
@@ -760,13 +772,28 @@ export default function Accounting() {
         <button onClick={() => navigate('/')}
           style={{ background: 'none', border: 'none', fontSize: 20, color: 'var(--text-secondary)', padding: '4px 8px', borderRadius: 8, lineHeight: 1, cursor: 'pointer' }}>←</button>
         <span style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', flex: 1 }}>劉姐旅展帳務</span>
-        <button onClick={() => { setShowForm(v => !v); setEditingId(null) }}
+        <button onClick={() => { setShowForm(v => !v); setEditingId(null); setView('list') }}
           style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 10, padding: '7px 14px', fontSize: 14, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
           ＋ 新增帳務
         </button>
       </header>
 
       <main style={{ padding: '20px 16px', maxWidth: 680, margin: '0 auto' }}>
+
+        <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+          {[['list', '帳務明細'], ['stats', '年度統計']].map(([k, label]) => (
+            <button key={k} onClick={() => setView(k)} style={{
+              flex: 1, height: 44, borderRadius: 10, fontSize: 15, fontWeight: 600, cursor: 'pointer',
+              border: `1px solid ${view === k ? 'var(--blue)' : 'var(--border)'}`,
+              background: view === k ? 'var(--blue)' : 'var(--card)',
+              color: view === k ? '#fff' : 'var(--text-secondary)',
+            }}>{label}</button>
+          ))}
+        </div>
+
+        {!loading && view === 'stats' && (
+          <AccountingStats records={records} daily={daily} expenses={expenses} />
+        )}
 
         {showForm && (
           <AccountingForm
@@ -781,7 +808,7 @@ export default function Accounting() {
           <p style={{ textAlign: 'center', color: 'var(--text-secondary)', padding: 48 }}>尚未有帳務記錄</p>
         )}
 
-        {!loading && years.map(yr => {
+        {!loading && view === 'list' && years.map(yr => {
           const yearRecords = groupedByYear[yr]
           const isExpanded = expandedYears.has(yr)
           return (

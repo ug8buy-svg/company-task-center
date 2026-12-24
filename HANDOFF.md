@@ -65,7 +65,7 @@
 | ★ `accounting_daily` | id uuid, record_id uuid, day_index integer, date date, cash_count integer, card_count integer, created_at timestamptz |
 | ★ `accounting_expenses` | id uuid, record_id uuid, category text, note text, amount integer, sort_order integer, created_at timestamptz |
 | ★ `accounting_photos` | id uuid, record_id uuid, url text, sort_order integer, created_at timestamptz |
-| ★ `accounting_records` | id uuid, year integer, title text, start_date date, cash_left integer, is_settled boolean, settled_at timestamptz, created_at timestamptz, floor_plan_url text |
+| ★ `accounting_records` | id uuid, year integer, title text, start_date date, cash_left integer, is_settled boolean, settled_at timestamptz, created_at timestamptz, floor_plan_url text, kind text（travel/pet）, company text（展覽公司，年度統計用） |
 | `boss_notes` | id uuid, content text, created_at timestamptz |
 | `boss_todos` | id uuid, content text, is_done boolean, done_at timestamptz, created_at timestamptz |
 | `checklist_items` | id uuid, checklist_id uuid, content text, is_done boolean, done_at timestamptz, sort_order integer, created_at timestamptz |
